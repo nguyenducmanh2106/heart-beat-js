@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <title>Heart beat (Canvas)</title>
+  <style>
+    html,body { height:100%; margin:0; background:#000; display:flex; align-items:center; justify-content:center; }
+    canvas { image-rendering: optimizeQuality; }
+  </style>
+</head>
+<body>
+<canvas id="c" width="800" height="800"></canvas>
+<script>
+/* Chuyển từ pygame -> canvas JS
+   - Dùng ctx.globalCompositeOperation mặc định (source-over)
+   - Sử dụng fillRect/fillStyle để vẽ circle (arc + fill)
+   - Dùng arrays tương tự a,b,c,d, scalex,scaley
+*/
+
+const W = 800, H = 800;
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+
+function rand(a,b){ return Math.random()*(b-a)+a; }
+function hsvToRgb(h,s,v){
+  // h in [0,1]
+  let i = Math.floor(h*6);
+  let f = h*6 - i;
+  let p = v*(1-s);
+  let q = v*(1-f*s);
+  let t = v*(1-(1-f)*s);
+  i = i % 6;
+  let r,g,b;
+  if(i===0){ r=v; g=t; b=p; }
+  else if(i===1){ r=q; g=v; b=p; }
+  else if(i===2){ r=p; g=v; b=t; }
+  else if(i===3){ r=p; g=q; b=v; }
+  else if(i===4){ r=t; g=p; b=v; }
+  else { r=v; g=p; b=q; }
+  return [Math.round(r*255), Math.round(g*255), Math.round(b*255)];
+}
+
+const size_steps = 100;
+const a = linspace(13,13,size_steps);
+const b = linspace(-5,-3.3,size_steps);
+const c = linspace(-2,-2.4,size_steps);
+const d = linspace(-1,-0.16,size_steps);
+const scalex = linspace(1,1.18,size_steps).map(x=>x*10);
+const scaley = linspace(1,1.36,size_steps).map(x=>x*10);
+
+function linspace(s,e,n){
+  const out = [];
+  if(n===1){ out.push(s); return out; }
+  const step = (e-s)/(n-1);
+  for(let i=0;i<n;i++) out.push(s + step*i);
+  return out;
+}
+
+function filledCircle(x,y,r, color){
+  if(color.length===4){
+    ctx.fillStyle = `rgba(${color[0]},${color[1]},${color[2]},${(color[3]/255).toFixed(3)})`;
+  } else {
+    ctx.fillStyle = `rgb(${color[0]},${color[1]},${color[2]})`;
+  }
+  ctx.beginPath();
+  ctx.arc(x,y,r,0,Math.PI*2);
+  ctx.closePath();
+  ctx.fill();
+}
+
+/* Particles */
+class PersistentParticle {
+  constructor(t,size,color,off_s){
+    this.t = t;
+    this.size = size;
+    this.color = color; // rgba array or rgb array
+    this.off_s = off_s;
+  }
+  get_pos(i){
+    const t = this.t;
+    let x_pos = 16 * Math.pow(Math.sin(t),3);
+    x_pos *= (scalex[i] + this.off_s);
+    let y_pos = a[i]*Math.cos(t) + b[i]*Math.cos(2*t) + c[i]*Math.cos(3*t) + d[i]*Math.cos(4*t);
+    y_pos *= (scaley[i] + this.off_s);
+    return [Math.round(x_pos + W/2), Math.round(-y_pos + H/2)];
+  }
+  draw(i){
+    const [x,y] = this.get_pos(i);
+    filledCircle(x,y,this.size,this.color);
+  }
+}
+
+class GlitterParticle {
+  constructor(t,size,color,off_x,off_y,off_s,phi){
+    this.t = t;
+    this.size = size;
+    this.color = color;
+    this.off_x = off_x;
+    this.off_y = off_y;
+    this.off_s = off_s;
+    this.phi = phi;
+  }
+  get_pos(i){
+    const t = this.t;
+    let x_pos = 16 * Math.pow(Math.sin(t),3);
+    x_pos += this.off_x;
+    x_pos *= (scalex[i] + this.off_s);
+    let y_pos = a[i]*Math.cos(t) + b[i]*Math.cos(2*t) + c[i]*Math.cos(3*t) + d[i]*Math.cos(4*t);
+    y_pos += this.off_y;
+    y_pos *= (scaley[i] + this.off_s);
+    return [Math.round(x_pos + W/2), Math.round(-y_pos + H/2)];
+  }
+  draw(i){
+    const [x,y] = this.get_pos(i);
+    const alpha = Math.floor(128 * Math.cos(this.phi + i/5) + 127);
+    const col = [this.color[0], this.color[1], this.color[2], alpha];
+    filledCircle(x,y,this.size,col);
+  }
+}
+
+const persistent_particles = [];
+const glitter_particles = [];
+
+/* Create persistent particles */
+for(let repeat=0; repeat<3; repeat++){
+  const arr1 = concatRanges(0.18, Math.PI-0.18, 1000, Math.PI+0.18, 2*Math.PI-0.18, 1000);
+  for(let t of arr1){
+    const off_s = -exponential(1.8);
+    const size = Math.floor(rand(1.5,2.5));
+    const [r,g,b_] = hsvToRgb(0.95, rand(0.2,0.7), 1);
+    const alpha = Math.floor(Math.random()*255);
+    const color = [r,g,b_, alpha];
+    persistent_particles.push(new PersistentParticle(t,size,color,off_s));
+  }
+}
+
+/* Create glitter particles */
+for(let repeat=0; repeat<3; repeat++){
+  const arr2 = concatRanges(0.2, Math.PI-0.2, 1000, Math.PI+0.2, 2*Math.PI-0.2, 1000);
+  for(let t of arr2){
+    const off_x = gaussian()*2;
+    const off_y = gaussian()*2;
+    const off_s = gaussian()*1.5 - 1.8;
+    const size = Math.floor(rand(1.5,2.5));
+    const [r,g,b_] = hsvToRgb(0.95, rand(0.5,0.8), 1);
+    const color = [r,g,b_];
+    const phi = rand(0, 2*Math.PI);
+    glitter_particles.push(new GlitterParticle(t,size,color,off_x,off_y,off_s,phi));
+  }
+}
+
+function concatRanges(s1,e1,n1,s2,e2,n2){
+  const a1 = linspace(s1,e1,n1);
+  const a2 = linspace(s2,e2,n2);
+  return a1.concat(a2);
+}
+
+function exponential(scale){
+  // inverse transform
+  return -Math.log(1-Math.random())*scale;
+}
+
+function gaussian(){
+  // Box-Muller
+  let u=0,v=0;
+  while(u===0) u=Math.random();
+  while(v===0) v=Math.random();
+  return Math.sqrt(-2*Math.log(u)) * Math.cos(2*Math.PI*v);
+}
+
+/* indices sequence */
+let bloom_indices = linspaceInt(0, size_steps-1, 40);
+let shrink_indices = linspaceInt(size_steps-1, 0, 30);
+let indices = bloom_indices.concat(shrink_indices);
+
+function linspaceInt(s,e,n){
+  const out=[];
+  if(n===1){ out.push(Math.round(s)); return out; }
+  const step = (e-s)/(n-1);
+  for(let i=0;i<n;i++) out.push(Math.round(s + step*i));
+  return out.map(x => ((x%256)+256)%256); // keep in 0-255 similar to uint8
+}
+
+let frame = 0;
+
+/* Animation loop */
+function loop(){
+  // clear
+  ctx.clearRect(0,0,W,H);
+  ctx.fillStyle = 'black';
+  ctx.fillRect(0,0,W,H);
+
+  const index = indices[frame % indices.length] || 0;
+  for(let p of persistent_particles){
+    p.draw(index);
+  }
+  for(let p of glitter_particles){
+    p.draw(size_steps - 1 - index);
+  }
+  frame++;
+  requestAnimationFrame(loop);
+}
+
+/* Start */
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
